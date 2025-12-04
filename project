@@ -1,0 +1,204 @@
+import heapq
+import math
+import time
+import random
+
+class Graph:
+    def __init__(self):
+        # Dictionary to store the graph: {node_id: [(neighbor, weight), ...]}
+        self.edges = {}
+        # Dictionary to store coordinates: {node_id: (x, y)}
+        self.coordinates = {}
+
+    def add_node(self, node_id, x, y):
+        self.coordinates[node_id] = (x, y)
+        if node_id not in self.edges:
+            self.edges[node_id] = []
+
+    def add_edge(self, u, v, weight):
+        # Directed graph edge
+        if u in self.edges:
+            self.edges[u].append((v, weight))
+        else:
+            self.edges[u] = [(v, weight)]
+
+    def get_coordinates(self, node_id):
+        return self.coordinates.get(node_id)
+
+    def get_neighbors(self, node_id):
+        return self.edges.get(node_id, [])
+
+class PathFinder:
+    def __init__(self, graph):
+        self.graph = graph
+
+    def euclidean_heuristic(self, node_a, node_b):
+        """
+        Calculates Euclidean distance between two nodes based on coordinates.
+        This represents h(n).
+        """
+        x1, y1 = self.graph.get_coordinates(node_a)
+        x2, y2 = self.graph.get_coordinates(node_b)
+        return math.sqrt((x1 - x2)**2 + (y1 - y2)**2)
+
+    def reconstruct_path(self, came_from, current):
+        path = [current]
+        while current in came_from:
+            current = came_from[current]
+            path.append(current)
+        return path[::-1] # Return reversed path (start -> end)
+
+    def dijkstra(self, start, goal):
+        """
+        Dijkstra's Algorithm using a Priority Queue.
+        Returns: (path, total_cost, nodes_visited_count)
+        """
+        # Priority Queue stores tuples: (current_cost, node_id)
+        pq = [(0, start)]
+        
+        # Dictionary to store the cost to reach a node (g_score)
+        g_score = {node: float('inf') for node in self.graph.coordinates}
+        g_score[start] = 0
+        
+        came_from = {}
+        nodes_visited = 0
+        visited_set = set()
+
+        while pq:
+            current_cost, current_node = heapq.heappop(pq)
+
+            if current_node in visited_set:
+                continue
+            
+            visited_set.add(current_node)
+            nodes_visited += 1
+
+            if current_node == goal:
+                return self.reconstruct_path(came_from, current_node), current_cost, nodes_visited
+
+            for neighbor, weight in self.graph.get_neighbors(current_node):
+                tentative_g_score = g_score[current_node] + weight
+                
+                if tentative_g_score < g_score[neighbor]:
+                    g_score[neighbor] = tentative_g_score
+                    came_from[neighbor] = current_node
+                    heapq.heappush(pq, (tentative_g_score, neighbor))
+        
+        return None, float('inf'), nodes_visited
+
+    def a_star(self, start, goal):
+        """
+        A* Search Algorithm using Heuristic.
+        Returns: (path, total_cost, nodes_visited_count)
+        """
+        # Priority Queue stores tuples: (f_score, node_id)
+        # f_score = g_score + h_score
+        start_h = self.euclidean_heuristic(start, goal)
+        pq = [(start_h, start)]
+        
+        g_score = {node: float('inf') for node in self.graph.coordinates}
+        g_score[start] = 0
+        
+        came_from = {}
+        nodes_visited = 0
+        visited_set = set() # To prevent re-expanding closed nodes
+
+        while pq:
+            _, current_node = heapq.heappop(pq)
+
+            if current_node in visited_set:
+                continue
+
+            visited_set.add(current_node)
+            nodes_visited += 1
+
+            if current_node == goal:
+                return self.reconstruct_path(came_from, current_node), g_score[current_node], nodes_visited
+
+            for neighbor, weight in self.graph.get_neighbors(current_node):
+                tentative_g_score = g_score[current_node] + weight
+                
+                if tentative_g_score < g_score[neighbor]:
+                    g_score[neighbor] = tentative_g_score
+                    h_score = self.euclidean_heuristic(neighbor, goal)
+                    f_score = tentative_g_score + h_score
+                    came_from[neighbor] = current_node
+                    heapq.heappush(pq, (f_score, neighbor))
+                    
+        return None, float('inf'), nodes_visited
+
+def generate_test_graph(num_nodes=500, connectivity=4):
+    """
+    Generates a graph with random coordinates.
+    Edge weights represent physical distance to ensure heuristic admissibility.
+    """
+    g = Graph()
+    random.seed(42) # Fixed seed for reproducibility
+    
+    # 1. Generate Nodes
+    print(f"Generating {num_nodes} nodes...")
+    ids = list(range(num_nodes))
+    for i in ids:
+        # Generate random x, y between 0 and 1000
+        g.add_node(i, random.uniform(0, 1000), random.uniform(0, 1000))
+
+    # 2. Generate Edges (Randomly connect nodes to neighbors)
+    print("Generating edges...")
+    for i in ids:
+        # Connect to 'connectivity' number of random other nodes
+        # This simulates a roadmap where roads connect to nearby places
+        potential_neighbors = random.sample(ids, connectivity * 2) 
+        count = 0
+        for neighbor in potential_neighbors:
+            if i == neighbor: continue
+            if count >= connectivity: break
+            
+            # Calculate actual distance to use as weight
+            x1, y1 = g.get_coordinates(i)
+            x2, y2 = g.get_coordinates(neighbor)
+            dist = math.sqrt((x1 - x2)**2 + (y1 - y2)**2)
+            
+            # Add edge. We make it directed, but symmetric logic applies
+            g.add_edge(i, neighbor, dist)
+            count += 1
+            
+    return g
+
+def main():
+    # --- Step 4: Generate Large Scale Graph ---
+    NODE_COUNT = 1000
+    graph = generate_test_graph(num_nodes=NODE_COUNT, connectivity=6)
+    finder = PathFinder(graph)
+
+    # Pick random start and end points far away from each other
+    start_node = 0
+    end_node = NODE_COUNT - 1
+
+    print("\n--- Starting Performance Analysis ---")
+    print(f"Finding path from Node {start_node} to Node {end_node}")
+
+    # --- Run Dijkstra ---
+    start_time = time.time()
+    d_path, d_cost, d_visited = finder.dijkstra(start_node, end_node)
+    d_time = (time.time() - start_time) * 1000 # Convert to ms
+
+    # --- Run A* ---
+    start_time = time.time()
+    a_path, a_cost, a_visited = finder.a_star(start_node, end_node)
+    a_time = (time.time() - start_time) * 1000 # Convert to ms
+
+    # --- Output Results ---
+    print(f"\n{'-'*65}")
+    print(f"{'Algorithm':<15} | {'Time (ms)':<15} | {'Nodes Visited':<15} | {'Path Cost':<10}")
+    print(f"{'-'*65}")
+    print(f"{'Dijkstra':<15} | {d_time:<15.4f} | {d_visited:<15} | {d_cost:<10.2f}")
+    print(f"{'A* Search':<15} | {a_time:<15.4f} | {a_visited:<15} | {a_cost:<10.2f}")
+    print(f"{'-'*65}")
+
+    if d_cost == a_cost:
+        print("\nVerification: Both algorithms found the optimal path cost.")
+    else:
+        print("\nWarning: Costs differ (Check heuristic admissibility).")
+
+if __name__ == "__main__":
+    main()
